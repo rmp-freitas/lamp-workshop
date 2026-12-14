@@ -5,7 +5,7 @@ const {model,stl,specs,threeMF}=new Function(script.split('// Browser controls')
 const defaults=Object.fromEntries(specs.filter(a=>a.length>1).map(a=>[a[0],a[2]]))
 function check(options,write=false){
  const m=model({...defaults,...options})
- for(const id of ['base','ring','shade']){
+ const id='holder'
  const data=Buffer.from(stl(m[id])),edges=new Map(),vertices=new Set()
  let volume=0,maxR=0,top=0
  for(let i=0;i<data.readUInt32LE(80);i++){
@@ -15,25 +15,21 @@ function check(options,write=false){
  volume+=(a*(e*l-f*h)+b*(f*g-d*l)+c*(d*h-e*g))/6
  }
  for(const k of edges.keys())assert(edges.has(k.split('|').reverse().join('|')))
- assert(volume>0);assert.equal(vertices.size-edges.size/2+m[id].length,id==='base'?2:0)
- if(id==='shade'){assert(maxR<=m.radius+0.0001);assert.equal(top,m.tall)}
- else assert(Math.abs(maxR-(id==='base'?m.R:m.B+m.wall))<0.001)
+ assert(volume>0);assert.equal(vertices.size-edges.size/2+m[id].length,2)
+ assert(Math.abs(maxR-m.R)<0.001)
+ assert(Math.abs(top-m.T)<0.001)
+ const ends=m.holder.flat().filter(([x,y,z])=>x>0 && Math.abs(z-(m.T-0.45))<0.001 && Math.abs(Math.hypot(x,y)-m.P)<0.001)
+ assert(Math.abs(Math.min(...ends.map(p=>Math.abs(p[1])))*2-m.slot)<0.001)
  const zip=threeMF(m[id],id)
  assert(zip.size>1000)
  if(write)zip.arrayBuffer().then(data=>fs.writeFileSync('Kit001-'+id+'.3mf',Buffer.from(data)))
  console.log(id,2*maxR,top,volume)
  if(write)fs.writeFileSync('Kit001-'+id+'.stl',data)
- }}
-check({},process.argv.includes('--export'));check({puck:61,diam:120,slot:9,neck:100,twist:-40});check({diam:240,neck:226,wall:4,fit:1,rise:20,bulge:0,depth:0})
-assert.throws(()=>model({...defaults,tall:50,bulge:45}))
-assert.throws(()=>model({...defaults,puck:90}));assert.throws(()=>model({...defaults,diam:80}))
-for(const [shape,foot,lock] of [['double','petal','grip'],['drum','facet','loose'],['flare','reed','grip']]){
- const options={shape,foot,lock,pad:0.15}
- check(options)
- const m=model({...defaults,...options})
- const collar=mesh=>new Set(mesh.flat().filter(p=>p[2]<=8).map(String))
- assert.deepEqual(collar(m.shade),collar(m.ring))
- const radii=m.ring.flat().filter(p=>p[2]===2).map(([x,y])=>Math.hypot(x,y))
- assert(Math.abs(Math.min(...radii)-(lock==='grip'?44.85:45.35))<0.0001)
 }
-assert.throws(()=>model({...defaults,pad:0.5}))
+check({},process.argv.includes('--export'))
+check({puck:61,diam:75,slot:9})
+check({puck:40,diam:46,play:1,depth:1.2,deck:1.6,slot:4})
+check({puck:90,diam:130,depth:8,height:18,slot:22})
+assert.throws(()=>model({...defaults,diam:60}))
+assert.throws(()=>model({...defaults,height:3,depth:4}))
+assert.deepEqual(model(defaults).holder,model({...defaults,height:18}).holder)
