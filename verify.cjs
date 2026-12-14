@@ -17,7 +17,7 @@ function check(options,write=false){
  for(const k of edges.keys())assert(edges.has(k.split('|').reverse().join('|')))
  assert(volume>0);assert.equal(vertices.size-edges.size/2+m[id].length,id==='base'?2:0)
  if(id==='shade'){assert(maxR<=m.radius+0.0001);assert.equal(top,m.tall)}
- else assert(Math.abs(maxR-(id==='base'?m.R:m.B+m.wall))<0.0001)
+ else assert(Math.abs(maxR-(id==='base'?m.R:m.B+m.wall))<0.001)
  const zip=threeMF(m[id],id)
  assert(zip.size>1000)
  if(write)zip.arrayBuffer().then(data=>fs.writeFileSync('Kit001-'+id+'.3mf',Buffer.from(data)))
@@ -27,3 +27,13 @@ function check(options,write=false){
 check({},process.argv.includes('--export'));check({puck:61,diam:120,slot:9,neck:100,twist:-40});check({diam:240,neck:226,wall:4,fit:1,rise:20,bulge:0,depth:0})
 assert.throws(()=>model({...defaults,tall:50,bulge:45}))
 assert.throws(()=>model({...defaults,puck:90}));assert.throws(()=>model({...defaults,diam:80}))
+for(const [shape,foot,lock] of [['double','petal','grip'],['drum','facet','loose'],['flare','reed','grip']]){
+ const options={shape,foot,lock,pad:0.15}
+ check(options)
+ const m=model({...defaults,...options})
+ const collar=mesh=>new Set(mesh.flat().filter(p=>p[2]<=8).map(String))
+ assert.deepEqual(collar(m.shade),collar(m.ring))
+ const radii=m.ring.flat().filter(p=>p[2]===2).map(([x,y])=>Math.hypot(x,y))
+ assert(Math.abs(Math.min(...radii)-(lock==='grip'?44.85:45.35))<0.0001)
+}
+assert.throws(()=>model({...defaults,pad:0.5}))

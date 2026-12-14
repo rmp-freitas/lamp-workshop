@@ -17,26 +17,48 @@
 <footer><div class="row"><select id="piece" aria-label="Export part"><option value="shade">Shade</option><option value="base">Base</option><option value="ring">Fit ring</option></select>
 <button id="stl">STL ↓</button><button id="base">Download 3MF ↓</button></div>
 <p>Export each part separately. Open at 100% in Bambu Studio and select your printer and filament. Both formats contain geometry only.</p></footer>
-</section><aside><div class="row"><strong>Dimensions</strong><small>Millimetres</small></div>
+</section><aside>
+<h2>Mix & match</h2>
+<label>Shade silhouette<select id="shape"><option value="oval">Oval</option><option value="flare">Trumpet</option><option value="double">Double wave</option><option value="drum">Drum</option></select></label>
+<label>Base outline<select id="foot"><option value="round">Round</option><option value="reed">Reeded</option><option value="petal">Scalloped</option><option value="facet">Faceted</option></select></label>
+<label>Attachment<select id="lock"><option value="grip">Friction fit</option><option value="loose">Lift off</option></select></label>
+<label id="padLabel">Pad interference (mm)<input type="number" id="pad" min="0" max="0.25" step="0.05" value="0.10"></label>
+<p id="guide"></p>
+<div class="row"><strong>Dimensions</strong><small>Millimetres</small></div>
 <div id="fields"></div>
 <footer><output id="info" aria-live="polite"></output><p>The LED is a size reference only. The cable and adhesive are omitted. Check the cable exit and dry-fit both parts before sticking the puck down.</p>
 <p>Print the fit ring first to test the shade opening. Inspect the sliced walls and overhangs before printing a full shade.</p></footer></aside></article></main>
 <script>
 const specs=[
-['Fluted shade'],
+['Shade details'],
 ['tall','Height',135,50,240,1],['bulge','Outward curve',14,0,45,1],
 ['ribs','Flutes',24,6,40,1],['depth','Flute depth',3,0,6,0.1],['twist','Twist (degrees)',35,-120,120,1],
 ['Kit 001 mounting pocket'],
 ['puck','Puck diameter',59,40,90,0.1],['height','Puck height · preview',8,3,25,0.1],['play','Puck gap per side',0.6,0.2,2,0.05],
 ['Base & cable exit'],['diam','Base diameter',104,80,240,0.1],['deck','Floor thickness',5,2,15,0.1],['slot','Cable opening width',12,5,24,0.1],['rise','Height under ring',8,5,20,0.1],
 ['Shade fitting'],['neck','Locating rim diameter',90,64,226,0.1],['fit','Ring gap per side',0.35,0.1,1,0.05],['wall','Shade & ring wall',2,1.2,4,0.1]]
-function model({puck,height,play,diam,deck,slot,rise,neck,fit,wall,tall,bulge,ribs,depth,twist}){
+function model({puck,height,play,diam,deck,slot,rise,neck,fit,wall,tall,bulge,ribs,depth,twist,shape='oval',foot='round',lock='grip',pad=0.1}){
  const R=diam/2,L=neck/2,W=L-5,P=puck/2+play,S=deck+rise,T=S+5,B=L+fit
  if(W<P+2)throw Error('Increase the locating rim diameter to at least '+(2*P+14).toFixed(2)+' mm for this pocket.')
  if(R<L+fit+wall+1.5)throw Error('Increase the base diameter to at least '+(2*(L+fit+wall+1.5)).toFixed(2)+' mm for this ring.')
  const g=Math.asin(slot/(2*P)),n=256,pi=Math.PI
  const angles=Array.from({length:n+24},(_,i)=>i<n?g+i*(2*pi-2*g)/n:2*pi-g+(i-n)*g/12)
- const point=([r,z],i)=>{const a=angles[i%angles.length];return [r*Math.cos(a),r*Math.sin(a),z].map(Math.fround)}
+ // Shape only the outside. Preserve the circular seat, cable path and rim.
+ const spare=R-B-wall-1.25
+ const recess=angles.map(a=>{
+  if(foot==='reed')return Math.min(spare,1.8)*(1-Math.cos(32*a))/2
+  if(foot==='petal')return Math.min(spare,5)*(1-Math.cos(8*a))/2
+  if(foot==='facet'){
+   const half=pi/10,delta=a%(2*half)-half
+   return Math.min(spare,R*(1-Math.cos(half)))*(1-Math.cos(half)/Math.cos(delta))/(1-Math.cos(half))
+  }
+  return 0
+ })
+ const point=([r,z],i)=>{
+  const j=i%angles.length,a=angles[j]
+  if(r>=R-1)r-=recess[j]
+  return [r*Math.cos(a),r*Math.sin(a),z].map(Math.fround)
+ }
  function sweep(path,end=angles.length){
   const mesh=[]
   for(let i=0;i<end;i++){
@@ -56,37 +78,51 @@ function model({puck,height,play,diam,deck,slot,rise,neck,fit,wall,tall,bulge,ri
   const t=[hub,rim[j-1],rim[j]]
   base.push(t.map(p=>point(p,0)),t.reverse().map(p=>point(p,n)))
  }
- const ring=sweep([[B+0.5,0],[B+wall,0],[B+wall,8],[B,8],[B,0.5],[B+0.5,0]])
  const r=puck/2,led=sweep([[0,0],[r,0],[r,height-0.7],[r-0.7,height],[0,height]])
  if(!Number.isInteger(ribs))throw Error('Choose a whole number of flutes.')
+ if(lock==='grip'&&(!Number.isFinite(pad)||pad<0||pad>0.25))throw Error('Use 0 to 0.25 mm of pad interference.')
+ if(shape==='drum')bulge=0
  const radius=B+wall+bulge+depth
  if(radius>120)throw Error('Reduce curve, flute depth or rim size to keep the shade within 240 mm.')
  const turn=twist*pi/180
- if((pi*(bulge+depth)+Math.abs(turn)*ribs*depth/2)/(tall-8)>1)
+ const slope=shape==='double'?2*pi:shape==='flare'?pi/2:pi
+ const curveRate=slope*(bulge+depth),twistRate=Math.abs(turn)*ribs*depth/2
+ // For sin², the steepest curve and largest twist contribution occur at different heights.
+ const rate=shape==='double'?Math.hypot(curveRate,twistRate/2)+twistRate/2:curveRate+twistRate
+ if(rate/(tall-8)>1)
   throw Error('Steep overhangs. Increase height or reduce curve, twist or flute depth.')
- const shade=[],count=ribs*Math.ceil(192/ribs),steps=Math.max(32,Math.ceil(Math.abs(turn)*ribs*2))
+ const count=288,steps=Math.max(40,Math.ceil(Math.abs(turn)*ribs*2))
  // Each closed section starts at the lower inside chamfer and follows the outside up.
- function section(i){
+ function section(i,short){
   const a=2*pi*i/count,c=Math.cos(a),s=Math.sin(a)
   const at=(r,z)=>[r*c,r*s,z].map(Math.fround)
-  const row=[at(B+0.5,0),at(B+wall,0),at(B+wall,8)],inside=[at(B,0.5),at(B,8)]
-  for(let j=1;j<=steps;j++){
-   const u=j/steps,z=8+u*(tall-8),r=B+Math.sin(pi*u)*(bulge+depth*(1+Math.cos(ribs*(a-turn*u)))/2)
+  // Six tapered internal lands, with the same cross section on the fit coupon.
+  const offset=Math.abs(i%(count/6)-count/12)
+  const land=lock==='grip'?(fit+pad)*Math.max(0,Math.min(1,(4-offset)/3)):0
+  const row=[at(B+0.5,0),at(B+wall,0),at(B+wall,8)]
+  const inside=[at(B,0.5),at(B-land,2),at(B-land,3.8),at(B,5.3),at(B,8)]
+  for(let j=1;!short&&j<=steps;j++){
+   const u=j/steps,z=8+u*(tall-8)
+   const envelope=shape==='double'?Math.sin(2*pi*u)**2:shape==='flare'?Math.sin(pi*u/2):Math.sin(pi*u)
+   const r=B+envelope*(bulge+depth*(1+Math.cos(ribs*(a-turn*u)))/2)
    row.push(at(r+wall,z));inside.push(at(r,z))
   }
   return row.concat(inside.reverse())
  }
- const start=section(0)
+ function shell(short){
+ const shade=[],start=section(0,short)
  let left=start
  for(let i=1;i<=count;i++){
-  const right=i===count?start:section(i)
+  const right=i===count?start:section(i,short)
   for(let j=0;j<left.length;j++){
    const k=(j+1)%left.length
    shade.push([left[j],right[j],right[k]],[left[j],right[k],left[k]])
   }
   left=right
  }
- return {base,ring,shade,led,R,S,T,B,P,deck,height,wall,tall,radius}
+ return shade
+ }
+ return {base,ring:shell(true),shade:shell(false),led,R,S,T,B,P,deck,height,wall,tall,radius}
 }
 function normal([a,b,c]){
  const [x,y,z]=b.map((v,i)=>v-a[i]),[u,v,w]=c.map((v,i)=>v-a[i])
@@ -157,7 +193,12 @@ for(const [id,title,value,min,max,step] of specs){
  Object.assign(input,{id,type:'number',min,max,step,value,required:true,oninput:update})
  lab.append(input);$('fields').append(lab)
 }
+for(const id of ['shape','foot','lock','pad'])$(id).oninput=update
 function update(){
+ const shape=$('shape').value,foot=$('foot').value,lock=$('lock').value,pad=$('pad').valueAsNumber
+ $('padLabel').style.display=lock==='grip'?'flex':'none'
+ $('bulge').disabled=shape==='drum'
+ $('guide').textContent=lock==='grip'?'Six pads grip the rim. Press the fit ring straight down by hand. If tight, reduce interference by 0.05 mm. If loose, increase it by 0.05 mm. Carry by the base.':'The shade rests on the rim and lifts off freely.'
  try{
   const values={}
   for(const [id,title,,min,max] of fields){
@@ -165,7 +206,7 @@ function update(){
    if(!Number.isFinite(v)||v<min||v>max)throw Error(title+' must be between '+min+' and '+max+' mm.')
    values[id]=v
   }
-  m=model(values)
+  m=model({...values,shape,foot,lock,pad})
   $('error').textContent=''
   $('info').textContent='Pocket Ø '+(2*m.P).toFixed(2)+' × 2 mm deep · Shade ID '+(2*m.B).toFixed(2)+' mm'
  }catch(e){m=null;$('error').textContent=e.message;$('info').textContent=''}
@@ -224,7 +265,7 @@ $('angle').onclick=()=>view(-0.65,0.58)
 $('above').onclick=()=>view(0,Math.PI/2)
 $('side').onclick=()=>view(0,0)
 $('mode').onchange=()=>{zoom=1;$('piece').value=['shade','shade','base','ring','base','shade'][$('mode').selectedIndex];refresh()}
-$('reset').onclick=()=>{for(const [id,,v] of fields)$(id).value=v;update()}
+$('reset').onclick=()=>{for(const [id,,v] of fields)$(id).value=v;for(const id of ['shape','foot','lock'])$(id).selectedIndex=0;$('pad').value='0.10';update()}
 function magnify(k){zoom=Math.min(5,Math.max(0.5,zoom*k));refresh()}
 $('plus').onclick=()=>magnify(1.2)
 $('minus').onclick=()=>magnify(1/1.2)
@@ -238,7 +279,8 @@ for(const format of ['stl','3mf'])$(format==='stl'?'stl':'base').onclick=()=>{
  const a=document.createElement('a')
  const id=$('piece').value
  a.href=URL.createObjectURL(format==='stl'?new Blob([stl(m[id])],{type:'model/stl'}):threeMF(m[id],id))
- a.download='Kit001-'+id+'-'+(id==='base'?2*m.R:2*m.B).toFixed(2)+'mm.'+format
+ const style=id==='base'?$('foot').value:(id==='shade'?$('shape').value+'-':'')+($('lock').value==='grip'?'grip'+$('pad').value:'loose')
+ a.download='Kit001-'+id+'-'+style+'-'+(id==='base'?2*m.R:2*m.B).toFixed(2)+'mm.'+format
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 new ResizeObserver(refresh).observe(canvas)
